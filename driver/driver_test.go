@@ -29,6 +29,8 @@ func TestGetRawDatas(t *testing.T) {
 		eot = "\x04"
 		stx = "\x02"
 		etx = "\x03"
+		vt  = "\x0b"
+		fs  = "\x1c"
 	)
 
 	tests := []struct {
@@ -90,6 +92,18 @@ func TestGetRawDatas(t *testing.T) {
 			driverName: "astm_erba_ec90",
 			reads:      []string{enq, enq, "H|header" + etx + "93\r\n", eot},
 			want:       []string{enq + "H|header" + etx + "93\r\n"},
+		},
+		{
+			name:       "FS-114 messages are cut between VT and FS and the trailing CR is dropped",
+			driverName: "hl7_wondfo_finecare_fs114",
+			reads:      []string{vt + "MSH|first\rOBX|1\r" + fs + "\r", vt + "MSH|second\r" + fs + "\r" + vt + "MSH|third\r" + fs + "\r"},
+			want:       []string{"MSH|first\rOBX|1\r", "MSH|second\r", "MSH|third\r"},
+		},
+		{
+			name:       "FS-114 message split over two reads is joined",
+			driverName: "hl7_wondfo_finecare_fs114",
+			reads:      []string{vt + "MSH|first\rOBX", "|1\r" + fs + "\r"},
+			want:       []string{"MSH|first\rOBX|1\r"},
 		},
 	}
 
