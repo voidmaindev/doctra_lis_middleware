@@ -79,6 +79,18 @@ func TestGetRawDatas(t *testing.T) {
 			reads:      []string{"01 PT:    24.1 s\n", "\n", "02 PT:    13.6 s\n\n"},
 			want:       []string{"01 PT:    24.1 s\n\n02 PT:    13.6 s"},
 		},
+		{
+			name:       "EC90 session sent one frame per read is joined between ENQ and EOT",
+			driverName: "astm_erba_ec90",
+			reads:      []string{enq, "H|header" + etx + "93\r\n", stx + "2P|1|00002003" + etx + "FB\r\n", stx + "0L|1" + etx + "2C\r\n", eot},
+			want:       []string{"H|header" + etx + "93\r\n" + stx + "2P|1|00002003" + etx + "FB\r\n" + stx + "0L|1" + etx + "2C\r\n"},
+		},
+		{
+			name:       "EC90 repeated ENQ stays inside the raw data",
+			driverName: "astm_erba_ec90",
+			reads:      []string{enq, enq, "H|header" + etx + "93\r\n", eot},
+			want:       []string{enq + "H|header" + etx + "93\r\n"},
+		},
 	}
 
 	logger := &log.Logger{Disabled: true}
