@@ -29,6 +29,8 @@ func TestGetRawDatas(t *testing.T) {
 		eot = "\x04"
 		stx = "\x02"
 		etx = "\x03"
+		vt  = "\x0b"
+		fs  = "\x1c"
 	)
 
 	tests := []struct {
@@ -60,6 +62,48 @@ func TestGetRawDatas(t *testing.T) {
 			driverName: "text_dri_chem_nx600",
 			reads:      []string{stx + "R,first" + etx + stx, stx + "R,second" + etx + "("},
 			want:       []string{"R,first", stx + "R,second"},
+		},
+		{
+			name:       "Coatron M1 block split over three reads is cut at the empty line",
+			driverName: "text_coatron_m1",
+			reads: []string{
+				"01 PT:  ", "  24.1 s\n", "          %=29\n          I=1.89\n\n\n",
+				"02 PT:  ", "  13.6 s\n", "          %=98\n          I=1.01\n\n\n",
+			},
+			want: []string{
+				"01 PT:    24.1 s\n          %=29\n          I=1.89",
+				"\n02 PT:    13.6 s\n          %=98\n          I=1.01",
+			},
+		},
+		{
+			name:       "Coatron M1 empty lines split over reads delay the block until the next one ends",
+			driverName: "text_coatron_m1",
+			reads:      []string{"01 PT:    24.1 s\n", "\n", "02 PT:    13.6 s\n\n"},
+			want:       []string{"01 PT:    24.1 s\n\n02 PT:    13.6 s"},
+		},
+		{
+			name:       "EC90 session sent one frame per read is joined between ENQ and EOT",
+			driverName: "astm_erba_ec90",
+			reads:      []string{enq, "H|header" + etx + "93\r\n", stx + "2P|1|00002003" + etx + "FB\r\n", stx + "0L|1" + etx + "2C\r\n", eot},
+			want:       []string{"H|header" + etx + "93\r\n" + stx + "2P|1|00002003" + etx + "FB\r\n" + stx + "0L|1" + etx + "2C\r\n"},
+		},
+		{
+			name:       "EC90 repeated ENQ stays inside the raw data",
+			driverName: "astm_erba_ec90",
+			reads:      []string{enq, enq, "H|header" + etx + "93\r\n", eot},
+			want:       []string{enq + "H|header" + etx + "93\r\n"},
+		},
+		{
+			name:       "FS-114 messages are cut between VT and FS and the trailing CR is dropped",
+			driverName: "hl7_wondfo_finecare_fs114",
+			reads:      []string{vt + "MSH|first\rOBX|1\r" + fs + "\r", vt + "MSH|second\r" + fs + "\r" + vt + "MSH|third\r" + fs + "\r"},
+			want:       []string{"MSH|first\rOBX|1\r", "MSH|second\r", "MSH|third\r"},
+		},
+		{
+			name:       "FS-114 message split over two reads is joined",
+			driverName: "hl7_wondfo_finecare_fs114",
+			reads:      []string{vt + "MSH|first\rOBX", "|1\r" + fs + "\r"},
+			want:       []string{"MSH|first\rOBX|1\r"},
 		},
 	}
 

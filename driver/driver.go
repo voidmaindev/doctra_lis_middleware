@@ -8,8 +8,11 @@ import (
 
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_astm"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_astm_e1394_97"
+	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_astm_erba_ec90"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_astm_wondfo_accre_8"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_hl7_231"
+	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_hl7_wondfo_finecare_fs114"
+	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_text_coatron_m1"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_text_combilyzer_13_Human"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_text_dri_chem_nx600"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_text_huma_reader_hs"
@@ -55,6 +58,12 @@ func NewDriver(driverName string, logger *log.Logger, store *store.Store, device
 		return driver_text_huma_reader_hs.NewDriver(logger, store, deviceQueryService), nil
 	case "textdrichemnx600":
 		return driver_text_dri_chem_nx600.NewDriver(logger, store, deviceQueryService), nil
+	case "textcoatronm1":
+		return driver_text_coatron_m1.NewDriver(logger, store, deviceQueryService), nil
+	case "astmerbaec90":
+		return driver_astm_erba_ec90.NewDriver(logger, store, deviceQueryService), nil
+	case "hl7wondfofinecarefs114":
+		return driver_hl7_wondfo_finecare_fs114.NewDriver(logger, store, deviceQueryService), nil
 	}
 
 	return nil, fmt.Errorf("unknown driver: %s", driverName)
@@ -84,6 +93,9 @@ func Drivers() []string {
 		"text_humalyzer_primus_human",
 		"text_huma_reader_hs",
 		"text_dri_chem_nx600",
+		"text_coatron_m1",
+		"astm_erba_ec90",
+		"hl7_wondfo_finecare_fs114",
 	}
 }
 

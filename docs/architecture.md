@@ -28,17 +28,20 @@ analyzer  --TCP-->  tcp.TCP  --RcvData-->  app.manageMessage  -->  driver.Driver
 4. A complete raw message is stored in `raw_data`, then `Driver.Unmarshal` turns it into
    `lab_data` rows (barcode, param, result, unit, completed date).
 5. `Driver.PostUnmarshalActions` runs afterwards. For ASTM drivers this is where a device
-   **query** (Q record) is answered; see [astm-query.md](astm-query.md).
+   **query** (Q record) is answered; see [astm-query.md](astm-query.md). For HL7 drivers this is
+   where the HL7 ACK is sent.
 
 ## Drivers
 
 `driver/driver.go` defines the `Driver` interface and the registry of names
-(`hl7_231`, `astm`, `astm_E1394-97`, `astm_wondfo_accre_8`, `text_*` including `text_dri_chem_nx600`). Each driver lives in its own
+(`hl7_231`, `hl7_wondfo_finecare_fs114`, `astm`, `astm_E1394-97`, `astm_wondfo_accre_8`,
+`astm_erba_ec90`, `text_*` including `text_dri_chem_nx600` and `text_coatron_m1`). Each driver lives in its own
 package with `<name>.go` (protocol handling) and `<name>_unmarshal.go` (parsing). Driver names are
 normalized (lowercase, punctuation removed) before lookup.
 
 Device-specific drivers exist where an analyzer deviates from the generic protocol; the JC lab
-analyzers are described in [devices-jc.md](devices-jc.md).
+analyzers are described in [devices-jc.md](devices-jc.md) and the MedHouse lab analyzers in
+[devices-medhouse.md](devices-medhouse.md).
 
 ## Query service
 
