@@ -61,6 +61,24 @@ func TestGetRawDatas(t *testing.T) {
 			reads:      []string{stx + "R,first" + etx + stx, stx + "R,second" + etx + "("},
 			want:       []string{"R,first", stx + "R,second"},
 		},
+		{
+			name:       "Coatron M1 block split over three reads is cut at the empty line",
+			driverName: "text_coatron_m1",
+			reads: []string{
+				"01 PT:  ", "  24.1 s\n", "          %=29\n          I=1.89\n\n\n",
+				"02 PT:  ", "  13.6 s\n", "          %=98\n          I=1.01\n\n\n",
+			},
+			want: []string{
+				"01 PT:    24.1 s\n          %=29\n          I=1.89",
+				"\n02 PT:    13.6 s\n          %=98\n          I=1.01",
+			},
+		},
+		{
+			name:       "Coatron M1 empty lines split over reads delay the block until the next one ends",
+			driverName: "text_coatron_m1",
+			reads:      []string{"01 PT:    24.1 s\n", "\n", "02 PT:    13.6 s\n\n"},
+			want:       []string{"01 PT:    24.1 s\n\n02 PT:    13.6 s"},
+		},
 	}
 
 	logger := &log.Logger{Disabled: true}
