@@ -21,6 +21,9 @@ type DeviceServerApplication struct {
 	Listener net.Listener
 	Store    *store.Store
 	TCP      *tcp.TCP
+
+	outbound     *outboundConnections
+	stopOutbound chan struct{}
 }
 
 // SetLogger sets the logger for the device server application.
@@ -101,6 +104,9 @@ func (a *DeviceServerApplication) setTCP() error {
 	tcp := tcp.NewTCP(a.Log, a.Listener)
 	a.TCP = tcp
 
+	a.outbound = newOutboundConnections()
+	a.stopOutbound = make(chan struct{})
+
 	return nil
 }
 
@@ -109,6 +115,7 @@ func (a *DeviceServerApplication) Start() error {
 	a.Log.Info("starting the device server")
 
 	go a.TCP.AcceptConnections()
+	go a.ConnectOutboundDevices()
 	go a.ManageMessages()
 
 	return nil
@@ -117,6 +124,8 @@ func (a *DeviceServerApplication) Start() error {
 // Stop stops the device server application.
 func (a *DeviceServerApplication) Stop() error {
 	a.Log.Info("stopping the device server")
+
+	close(a.stopOutbound)
 
 	err := a.Listener.Close()
 	if err != nil {
@@ -142,7 +151,7 @@ func (a *DeviceServerApplication) manageMessage(msg tcp.RcvData) {
 		msg.Wg.Done()
 	}()
 
-	conn := a.TCP.Conns[msg.ConnString]
+	conn := a.TCP.GetConn(msg.ConnString)
 
 	if conn == nil {
 		a.Log.Error("failed to get a connection by network address: " + msg.ConnString)
