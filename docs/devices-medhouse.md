@@ -1,17 +1,23 @@
 # MedHouse lab analyzers
 
 How each analyzer at the MedHouse lab talks to the device server, and which driver to set on its
-device model. Captures of real sessions were used to build and test the drivers.
+device model. Captures of real sessions were used to build and test the drivers, except for the
+Mindray BC-30s, which is built from Mindray's protocol document (no capture exists yet).
 
 | Analyzer | Driver (device model) | Protocol |
 |---|---|---|
 | TECO Coatron M1 | `text_coatron_m1` | Printer-mode plain text over a serial-to-Ethernet converter |
 | Erba Mannheim EC90 | `astm_erba_ec90` | ASTM frames (`ENQ`…`EOT`) carrying `P` / `OBR` / `OBX` records |
 | Wondfo Finecare FIA Meter II Plus SE (FS-114) | `hl7_wondfo_finecare_fs114` | HL7 2.4 `ORU^R01` over MLLP, answered with an HL7 ACK |
+| Mindray BC-30s | `hl7_mindray_bc30s` | HL7 2.3.1 `ORU^R01` over MLLP, answered with an HL7 ACK. **The device server connects to the analyzer.** |
 
 Every analyzer must also exist as a device whose `net_address` is the analyzer's IP (for the
 Coatron M1: the IP of its serial-to-Ethernet converter); otherwise the device server logs
 `failed to get a device by network address` and drops the message.
+
+The first three analyzers open the TCP connection to the device server themselves and push their
+results; their devices have an empty `net_port`. The BC-30s is the server side of its link, so its
+device needs `net_port` as well (see [architecture.md](architecture.md#outbound-connections)).
 
 ## TECO Coatron M1 — `text_coatron_m1`
 
@@ -201,3 +207,124 @@ stored. Quality control runs are not marked by the meter and are stored like pat
   as the patient ID, or type it into the name field; that value becomes `barcode`. A result
   entered with a patient name is stored under that name, and a result without any entry under the
   meter's test number.
+
+## Mindray BC-30s — `hl7_mindray_bc30s`
+
+Package `driver/driver_hl7_mindray_bc30s`. References: Mindray "BC-20S&30S Communication Protocol
+V1.0" (network port process, HL7 chapter 4) and the BC-30s operator's manual, chapter 9
+"Communication Setup". The driver is built from the protocol document; **no session of a real
+BC-30s has been captured yet**, so the first live messages should be checked against this page.
+
+### Connection
+
+The BC-30s does not connect to a LIS. Its communication screen has only the analyzer's own IP
+address, subnet mask and gateway, with no LIS address or port; after start-up it waits for the LIS
+to connect. The device server therefore opens the connection (`net_port` on the device) and
+reconnects by itself when the analyzer is switched off and on again.
+
+Once connected, the analyzer:
+
+- sends the heartbeat byte `0x02` every 3 seconds;
+- pushes each result on its own (no request is needed) when "Auto Communicate" is ticked.
+
+The TCP port the analyzer listens on is **not in either document**. Mindray BC analyzers commonly
+use `5100` (unverified); try it first, otherwise ask the Mindray distributor. From the device
+server's machine: `Test-NetConnection <analyzer IP> -Port 5100`.
+
+### Wire format
+
+One MLLP-framed HL7 2.3.1 message per sample, UTF-8 encoded (sample from the protocol document):
+
+```
+<VT>MSH|^~\&|||||20150120161704||ORU^R01|1|P|2.3.1||||||UNICODE<CR>
+PID|1||binglihao^^^^MR||^zhangsan||19820123000000|Male<CR>
+PV1|1|Zhuyuan|ICU^^chuanghao<CR>
+OBR|1||dz-1-19|00001^Automated Count^99MRC||20141013101300|20141013125435|||lisi||||20141013121200||||||||||HM<CR>
+OBX|1|IS|08001^Take Mode^99MRC||O||||||F<CR>
+OBX|4|NM|30525-0^Age^LN||32|yr|||||F<CR>
+OBX|6|NM|6690-2^WBC^LN||5.2|10*9/L|4.0-10.0|N|||F<CR>
+OBX|20|NM|10002^PCT^99MRC||0.258|%|0.108-0.282|N|||F<CR>
+OBX|27|NM|15004^WBC Histogram. Meta Length^99MRC||1||||||F<CR>
+OBX|33|ED|15000^WBC Histogram. Binary^99MRC||^Application^Octer-stream^Base64^AAAA…||||||F<CR>
+<FS><CR>
+```
+
+The heartbeat byte is removed from everything that is received (`DataToBeReplaced`), so it never
+reaches the parser, also when it arrives between two parts of a message.
+
+Why the generic `hl7_231` driver is not used: it stores every OBX line (age, remark, histogram
+values) as a result, stores QC runs like patient samples, and answers with `ACK` instead of the
+`ACK^R01` the protocol asks for.
+
+### Acknowledgement
+
+Each `ORU^R01` is answered once, after its first result has been stored (protocol section 4.6.2):
+
+```
+<VT>MSH|^~\&|LIS||||<now>||ACK^R01|<MSH-10>|<MSH-11>|2.3.1||||||UNICODE<CR>
+MSA|AA|<MSH-10><CR>
+<FS><CR>
+```
+
+The processing ID (`P` sample, `Q` QC), version and character set are copied from the received
+message. A message that fails (see below) is **not** acknowledged; with "ACK Synchronous
+Transmission" ticked the analyzer then sends it again.
+
+### Field mapping
+
+| `lab_data` | Source |
+|---|---|
+| `barcode` | OBR-3, the sample ID as entered or scanned on the analyzer |
+| `param` | OBX-3 name (`WBC`, `LYM#`, `HGB`, …); a leading `*` (research-use parameter) is removed; the code when the name is empty |
+| `result` | OBX-5 as sent |
+| `unit` | OBX-6 |
+| `completed_date` | OBR-7, time of analysis, `YYYYMMDDHHMMSS` |
+| `index` | position among the stored results of the message, starting at 1 |
+
+Which OBX lines become results:
+
+- Stored: value type `NM` (the documented sample gives 21 rows, WBC … PLCR).
+- Skipped: Take Mode, Blood Mode, Test Mode, Ref Group, Remark (`IS` / `ST`), Age (`30525-0`),
+  histogram lines, lengths and totals (`99MRC` codes `15xxx`) and histogram data (`ED`), and any
+  result without a value.
+- A numeric item the document does not list is stored; this rule comes from the document, not
+  from a capture, so check the first real sample.
+
+Other message kinds:
+
+- QC message (MSH-11 = `Q`): acknowledged, **not** stored as lab data. The raw message is kept in
+  `raw_data`.
+- Anything that is not `ORU` (for example the work-list query `ORM^O01`): ignored, no answer.
+
+A message without an MSH segment or control ID (MSH-10), a result without a sample ID (OBR-3), or
+a missing or unparseable analysis time (OBR-7) fails the message (`raw_data.processed = false`).
+The reference range (OBX-7), the flags (OBX-8) and the patient data (PID, PV1) are not stored.
+
+### Analyzer-side setup
+
+`Setup > System Setup > Communication` (operator's manual p. 9-4 … 9-6):
+
+- Communication: **Network port comm.**; Network Type: Wired (or Wireless).
+- IP Address / Subnet Mask / Default Gateway: a fixed address in the lab network. This is the
+  device's `net_address`.
+- Comm Protocol: **HL7**.
+- **Auto Communicate**: ticked, so every finished sample is sent.
+- Histogram transmitted as: **Not to be transmitted**; "Transmit as Print Bitmap Data": unticked.
+  The driver skips histogram data anyway, this only keeps the messages small.
+- **Auto Fetch Info From LIS**: unticked. Work-list queries are not answered, and the analyzer
+  would wait for an answer on every sample.
+- ACK Synchronous Transmission: optional. Start unticked; tick it once a result has arrived and
+  been acknowledged, so results sent while the link is down are repeated.
+- The operator must enter or scan the LIS barcode as the **sample ID**; that value becomes
+  `barcode`.
+
+Middleware side: a device with `net_address` = analyzer IP, `net_port` = the analyzer's port, and
+a device model whose driver is `hl7_mindray_bc30s`.
+
+### Limits
+
+- Not run against a real BC-30s yet. To confirm on site: the port, that the analyzer accepts the
+  ACK in synchronous mode, and the OBX list of this firmware.
+- Results only; patient data is not sent to the analyzer (`ORM^O01` / `ORR^O02`).
+- The device server logs two info lines for every read, so the heartbeat adds two log lines every
+  3 seconds while the analyzer is connected.

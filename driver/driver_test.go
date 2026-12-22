@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/voidmaindev/doctra_lis_middleware/log"
@@ -31,6 +32,8 @@ func TestGetRawDatas(t *testing.T) {
 		etx = "\x03"
 		vt  = "\x0b"
 		fs  = "\x1c"
+
+		heartbeat = "\x02" // Mindray BC-30s keep-alive byte, same value as STX
 	)
 
 	tests := []struct {
@@ -105,6 +108,18 @@ func TestGetRawDatas(t *testing.T) {
 			reads:      []string{vt + "MSH|first\rOBX", "|1\r" + fs + "\r"},
 			want:       []string{"MSH|first\rOBX|1\r"},
 		},
+		{
+			name:       "BC-30s heartbeats around the messages are dropped",
+			driverName: "hl7_mindray_bc30s",
+			reads:      []string{heartbeat, heartbeat, vt + "MSH|first\rOBX|1\r" + fs + "\r", heartbeat, vt + "MSH|second\r" + fs + "\r" + heartbeat},
+			want:       []string{"MSH|first\rOBX|1\r", "MSH|second\r"},
+		},
+		{
+			name:       "BC-30s heartbeat inside a message split over reads is removed",
+			driverName: "hl7_mindray_bc30s",
+			reads:      []string{vt + "MSH|first\rOBX", heartbeat, heartbeat + "|1\r" + fs + "\r"},
+			want:       []string{"MSH|first\rOBX|1\r"},
+		},
 	}
 
 	logger := &log.Logger{Disabled: true}
@@ -119,6 +134,10 @@ func TestGetRawDatas(t *testing.T) {
 			got := []string{}
 			prevData := &tcp.PrevData{}
 			for _, read := range tt.reads {
+				// Same order as the device server: replacements first, then framing.
+				for old, replacement := range created.DataToBeReplaced() {
+					read = strings.ReplaceAll(read, old, replacement)
+				}
 				got = append(got, GetRawDatas(created, read, prevData)...)
 			}
 

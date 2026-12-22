@@ -11,6 +11,7 @@ import (
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_astm_erba_ec90"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_astm_wondfo_accre_8"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_hl7_231"
+	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_hl7_mindray_bc30s"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_hl7_wondfo_finecare_fs114"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_text_coatron_m1"
 	"github.com/voidmaindev/doctra_lis_middleware/driver/driver_text_combilyzer_13_Human"
@@ -64,6 +65,8 @@ func NewDriver(driverName string, logger *log.Logger, store *store.Store, device
 		return driver_astm_erba_ec90.NewDriver(logger, store, deviceQueryService), nil
 	case "hl7wondfofinecarefs114":
 		return driver_hl7_wondfo_finecare_fs114.NewDriver(logger, store, deviceQueryService), nil
+	case "hl7mindraybc30s":
+		return driver_hl7_mindray_bc30s.NewDriver(logger, store, deviceQueryService), nil
 	}
 
 	return nil, fmt.Errorf("unknown driver: %s", driverName)
@@ -96,6 +99,7 @@ func Drivers() []string {
 		"text_coatron_m1",
 		"astm_erba_ec90",
 		"hl7_wondfo_finecare_fs114",
+		"hl7_mindray_bc30s",
 	}
 }
 
