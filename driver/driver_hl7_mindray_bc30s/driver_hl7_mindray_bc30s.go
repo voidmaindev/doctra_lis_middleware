@@ -7,6 +7,7 @@ package driver_hl7_mindray_bc30s
 
 import (
 	"net"
+	"strings"
 
 	"github.com/voidmaindev/doctra_lis_middleware/log"
 	"github.com/voidmaindev/doctra_lis_middleware/services"
@@ -64,6 +65,12 @@ func (d *Driver_hl7_mindray_bc30s) RawDataEndString() string {
 // DataToBeReplaced returns the data to be replaced: the heartbeat byte is dropped.
 func (d *Driver_hl7_mindray_bc30s) DataToBeReplaced() map[string]string {
 	return map[string]string{heartbeat: ""}
+}
+
+// IsKeepAlive reports whether the read is nothing but heartbeat bytes. The device server does
+// not log such a read; without this the log would grow by two lines every 3 seconds.
+func (d *Driver_hl7_mindray_bc30s) IsKeepAlive(msg string) bool {
+	return msg != "" && strings.Trim(msg, heartbeat) == ""
 }
 
 // SendSimpleACK sends an ACK message.

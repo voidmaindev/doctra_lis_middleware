@@ -250,7 +250,9 @@ OBX|33|ED|15000^WBC Histogram. Binary^99MRC||^Application^Octer-stream^Base64^AA
 ```
 
 The heartbeat byte is removed from everything that is received (`DataToBeReplaced`), so it never
-reaches the parser, also when it arrives between two parts of a message.
+reaches the parser, also when it arrives between two parts of a message. A read that holds nothing
+but heartbeat bytes is not written to the log (`IsKeepAlive`); reads with data are logged as for
+every other analyzer.
 
 Why the generic `hl7_231` driver is not used: it stores every OBX line (age, remark, histogram
 values) as a result, stores QC runs like patient samples, and answers with `ACK` instead of the
@@ -326,5 +328,3 @@ a device model whose driver is `hl7_mindray_bc30s`.
 - Not run against a real BC-30s yet. To confirm on site: the port, that the analyzer accepts the
   ACK in synchronous mode, and the OBX list of this firmware.
 - Results only; patient data is not sent to the analyzer (`ORM^O01` / `ORR^O02`).
-- The device server logs two info lines for every read, so the heartbeat adds two log lines every
-  3 seconds while the analyzer is connected.

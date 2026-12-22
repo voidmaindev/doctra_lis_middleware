@@ -38,6 +38,21 @@ type Driver interface {
 	PostUnmarshalActions(net.Conn, map[string]interface{}) error
 }
 
+// KeepAliveDetector is implemented by drivers of devices that send keep-alive data on an idle
+// connection (for example the heartbeat byte of the Mindray BC-30s). It is optional.
+type KeepAliveDetector interface {
+	// IsKeepAlive reports whether a read, as received, is nothing but keep-alive data.
+	IsKeepAlive(msg string) bool
+}
+
+// IsKeepAlive reports whether the read is nothing but keep-alive data of the driver's device.
+// Such a read carries no information and is not logged by the device server.
+func IsKeepAlive(d Driver, msg string) bool {
+	detector, ok := d.(KeepAliveDetector)
+
+	return ok && detector.IsKeepAlive(msg)
+}
+
 // NewDriver creates a new driver.
 func NewDriver(driverName string, logger *log.Logger, store *store.Store, deviceQueryService *services.DeviceQueryService) (Driver, error) {
 	normalizedDriverName := normalizeDriverName(driverName)

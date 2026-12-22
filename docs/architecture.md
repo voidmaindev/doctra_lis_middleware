@@ -23,7 +23,10 @@ analyzer  --TCP-->  tcp.TCP  --RcvData-->  app.manageMessage  -->  driver.Driver
    until the message has been fully processed, so a driver may read from the socket itself
    (for example to wait for an ACK) without racing the reader.
 2. `app.manageMessage` looks the device up by its IP (`devices.net_address`), creates the driver
-   named by the device model (`driver.NewDriver`), and calls `processDeviceMessage`.
+   named by the device model (`driver.NewDriver`), and calls `processDeviceMessage`. Every read is
+   logged (`received a message from <ip>`, then the data), except a read that is only keep-alive
+   data: a driver may implement the optional `driver.KeepAliveDetector` to mark such reads
+   (the Mindray BC-30s heartbeat).
 3. `processDeviceMessage` strips characters listed by `Driver.DataToBeReplaced`, answers ACKs,
    and uses `driver.GetRawDatas` to accumulate frames between the driver's start and end
    strings (ENQ/EOT for ASTM). Partial data is kept per connection in `tcp.PrevData`.

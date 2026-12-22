@@ -325,6 +325,32 @@ func TestDataToBeReplacedDropsHeartbeat(t *testing.T) {
 	}
 }
 
+func TestIsKeepAlive(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  string
+		want bool
+	}{
+		{name: "one heartbeat", msg: "\x02", want: true},
+		{name: "several heartbeats in one read", msg: "\x02\x02\x02", want: true},
+		{name: "empty read", msg: "", want: false},
+		{name: "message", msg: "\x0b" + headerSample + "\x1c\r", want: false},
+		{name: "heartbeat followed by a message", msg: "\x02\x0b" + headerSample + "\x1c\r", want: false},
+		{name: "message part followed by a heartbeat", msg: "OBX|6|NM\x02", want: false},
+		{name: "other control byte", msg: "\x06", want: false},
+	}
+
+	d := NewDriver(&log.Logger{Disabled: true}, nil, nil)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := d.IsKeepAlive(tt.msg); got != tt.want {
+				t.Errorf("IsKeepAlive(%q) = %v, want %v", tt.msg, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPostUnmarshalActions(t *testing.T) {
 	const ackMsg = "\x0bMSH|^~\\&|LIS||||20261222102030||ACK^R01|1|P|2.3.1||||||UNICODE\rMSA|AA|1\r\x1c\r"
 
