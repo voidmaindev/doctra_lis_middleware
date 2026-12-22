@@ -231,19 +231,21 @@ Once connected, the analyzer:
 The analyzer listens on TCP port **5100** (confirmed on site; neither document names it and the
 analyzer has no setting for it).
 
-**Reconnecting needs a pause.** Observed on site: a connection opened shortly after the previous
-connection to the analyzer was closed is accepted and closed by the analyzer within a second, and
-this repeats for as long as attempts keep coming every 10 s. After 2 minutes without any attempt
-the next connection stayed open. A plain test client that sends nothing behaves the same, so this
-is the analyzer, not the device server. The device server therefore waits longer after each
-connection that is closed right away (20 s, 40 s, 80 s, 160 s, then every 5 min; see
-"Outbound connections" in [architecture.md](architecture.md)). After a restart of the device
-server, or a network drop, it can take a few minutes until the connection is back. The log shows
-`the connection to <ip>:5100 lasted 0s, next attempt in …` meanwhile.
+**One client at a time.** Observed on site: while one program is connected to the analyzer, any
+further connection is accepted and closed by the analyzer within a second. Two device servers
+were pointed at the same analyzer (a test run and the production one); the one that connected
+first kept working and stayed silent in its log (heartbeats are not logged), the other logged
 
-Because of this, do not connect anything else to port 5100 while the device server is running
-(port tests such as `Test-NetConnection`, other LIS software, Mindray's data management
-software): each such connection can make the analyzer reject the next ones for a while.
+```
+connected to 192.168.0.249
+connection from 192.168.0.249 closed        (error: EOF)
+```
+
+every 10 seconds. With a single device server the connection stays open.
+
+So only one program may be connected to port 5100: one device server, and no other LIS software
+or Mindray data management software for the same analyzer. To see which process on a Windows
+machine holds a connection: `Get-Process -Id (Get-NetTCPConnection -RemotePort 5100).OwningProcess`.
 
 ### Wire format
 
@@ -343,6 +345,6 @@ a device model whose driver is `hl7_mindray_bc30s`.
 
 - No result message of a real BC-30s has been processed yet. Still to confirm on site: that the
   analyzer accepts the ACK in synchronous mode, and the OBX list of this firmware.
-- How long the analyzer needs between two connections is not known exactly (more than 10 s,
-  not more than 2 minutes in the one test made).
+- The analyzer serves one client at a time (see "Connection"), so a test instance of the device
+  server must not have this analyzer configured while the production one runs.
 - Results only; patient data is not sent to the analyzer (`ORM^O01` / `ORR^O02`).

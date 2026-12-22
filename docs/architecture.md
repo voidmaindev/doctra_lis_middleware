@@ -57,15 +57,11 @@ an accepted connection gets, and then runs the same `ReadMessages` loop. From th
 above is identical for both directions.
 
 - A connection attempt times out after 5 s (`dialTimeout`). A device that cannot be reached is
-  dialed again at every rescan and logged once per outage, not on every retry.
-- After a connection that was opened and then closed, the next attempt waits (`recordClose`,
-  `reconnectDelay`). The pause starts at 10 s and doubles each time the device closes the
-  connection within 30 s (`stableConnectionAge`): 20 s, 40 s, 80 s, 160 s, then 5 min
-  (`maxReconnectDelay`). It starts over after a connection that lasted 30 s or more. The rescan
-  runs every 10 s, so an attempt can be up to 10 s later than the pause. Each close is logged as
-  `the connection to <address> lasted <time>, next attempt in <pause>`.
-  The reason is the Mindray BC-30s: it closes a connection that is opened too soon after the
-  previous one, so a fixed 10 s retry never got through (see [devices-medhouse.md](devices-medhouse.md)).
+  logged once per outage, not on every retry.
+- Only one device server may be configured to connect to a given analyzer. An analyzer that
+  serves a single client (the Mindray BC-30s) closes every further connection at once, and the
+  second device server then logs `connected to <ip>` followed by `connection from <ip> closed`
+  every 10 s (see [devices-medhouse.md](devices-medhouse.md)).
 - `net_address` must be the address the analyzer is reached at; one device per address.
 - `tcp.TCP.Conns` is guarded by a mutex; use `GetConn` to read it.
 
