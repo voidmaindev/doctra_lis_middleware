@@ -67,6 +67,17 @@ func (s *DeviceStore) GetByNetAddress(networkAddress string) (*model.Device, err
 	return device, nil
 }
 
+// GetOutbound gets the devices the device server has to connect to (devices with a network port).
+func (s *DeviceStore) GetOutbound() ([]model.Device, error) {
+	devices := []model.Device{}
+	err := s.db.Preload("DeviceModel").Where("net_port <> ''").Find(&devices).Error
+	if err != nil {
+		return nil, errors.New("failed to get outbound devices")
+	}
+
+	return devices, nil
+}
+
 // GetByModelID gets all devices by model ID.
 func (s *DeviceStore) GetByModelID(modelID uint) ([]model.Device, error) {
 	devices := []model.Device{}
