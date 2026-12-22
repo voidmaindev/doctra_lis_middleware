@@ -18,6 +18,7 @@ type TCP struct {
 	Listener   net.Listener
 	RcvChannel chan RcvData
 	Conns      map[string]*ConnData
+	connsMu    sync.RWMutex
 }
 
 // RcvData is the struct that represents the received data.
@@ -71,10 +72,27 @@ func (t *TCP) AcceptConnections() {
 		connString := getConnString(conn)
 
 		t.Log.Info("accepted a connection from " + connString)
-		t.Conns[connString] = newConnData(conn, connString)
+		connData := newConnData(conn, connString)
+		t.setConn(connData)
 
-		go t.ReadMessages(conn, t.Conns[connString])
+		go t.ReadMessages(conn, connData)
 	}
+}
+
+// GetConn returns the latest connection registered under the connection string, or nil.
+func (t *TCP) GetConn(connString string) *ConnData {
+	t.connsMu.RLock()
+	defer t.connsMu.RUnlock()
+
+	return t.Conns[connString]
+}
+
+// setConn registers the connection under its connection string, replacing an older one.
+func (t *TCP) setConn(connData *ConnData) {
+	t.connsMu.Lock()
+	defer t.connsMu.Unlock()
+
+	t.Conns[connData.ConnString] = connData
 }
 
 // newConnData creates a new connection data.

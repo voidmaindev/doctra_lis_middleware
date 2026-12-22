@@ -3,7 +3,9 @@
 Doctra LIS middleware sits between laboratory analyzers and the Doctra LIS (a 1C system).
 It is a Go application with two Cobra commands (`cmd/`):
 
-- **device server** (`app/device_server.go`): a TCP listener that talks to analyzers.
+- **device server** (`app/device_server.go`): talks to analyzers over TCP. It listens for analyzers
+  that connect to it and connects out to analyzers that act as a TCP server
+  (see [Outbound connections](#outbound-connections)).
 - **api server** (`app/api_server.go`): a Fiber HTTP API over the stored data (devices, device models, raw data, lab data, users).
 
 Both share the same GORM store (`store/`) and config files in `config/*.json`.
@@ -21,7 +23,10 @@ analyzer  --TCP-->  tcp.TCP  --RcvData-->  app.manageMessage  -->  driver.Driver
    until the message has been fully processed, so a driver may read from the socket itself
    (for example to wait for an ACK) without racing the reader.
 2. `app.manageMessage` looks the device up by its IP (`devices.net_address`), creates the driver
-   named by the device model (`driver.NewDriver`), and calls `processDeviceMessage`.
+   named by the device model (`driver.NewDriver`), and calls `processDeviceMessage`. Every read is
+   logged (`received a message from <ip>`, then the data), except a read that is only keep-alive
+   data: a driver may implement the optional `driver.KeepAliveDetector` to mark such reads
+   (the Mindray BC-30s heartbeat).
 3. `processDeviceMessage` strips characters listed by `Driver.DataToBeReplaced`, answers ACKs,
    and uses `driver.GetRawDatas` to accumulate frames between the driver's start and end
    strings (ENQ/EOT for ASTM). Partial data is kept per connection in `tcp.PrevData`.
@@ -31,10 +36,35 @@ analyzer  --TCP-->  tcp.TCP  --RcvData-->  app.manageMessage  -->  driver.Driver
    **query** (Q record) is answered; see [astm-query.md](astm-query.md). For HL7 drivers this is
    where the HL7 ACK is sent.
 
+## Outbound connections
+
+Most analyzers connect to the device server. Some are the server side of the link and wait for the
+LIS to connect (for example the Mindray BC-30s). Who opens the connection is set per device:
+
+| `devices.net_port` | Meaning |
+|---|---|
+| empty (default) | The analyzer connects to the device server and is recognised by its IP (`net_address`). |
+| filled | The device server connects to `net_address:net_port`. |
+
+`app.ConnectOutboundDevices` (`app/device_outbound.go`) runs next to the accept loop. Every 10 s
+(`outboundRescanInterval`) it loads the devices with a port (`DeviceStore.GetOutbound`) and starts
+`tcp.DialAndRead` for each one that has no connection being served. That single loop covers the
+first connection, reconnecting after the link drops or the analyzer restarts, and devices added or
+changed while the server runs (no restart needed).
+
+`tcp.DialAndRead` registers the dialed connection under the device's `net_address`, the same key
+an accepted connection gets, and then runs the same `ReadMessages` loop. From there on the flow
+above is identical for both directions.
+
+- A connection attempt times out after 5 s (`dialTimeout`). A device that cannot be reached is
+  logged once per outage, not on every retry.
+- `net_address` must be the address the analyzer is reached at; one device per address.
+- `tcp.TCP.Conns` is guarded by a mutex; use `GetConn` to read it.
+
 ## Drivers
 
 `driver/driver.go` defines the `Driver` interface and the registry of names
-(`hl7_231`, `hl7_wondfo_finecare_fs114`, `astm`, `astm_E1394-97`, `astm_wondfo_accre_8`,
+(`hl7_231`, `hl7_wondfo_finecare_fs114`, `hl7_mindray_bc30s`, `astm`, `astm_E1394-97`, `astm_wondfo_accre_8`,
 `astm_erba_ec90`, `text_*` including `text_dri_chem_nx600` and `text_coatron_m1`). Each driver lives in its own
 package with `<name>.go` (protocol handling) and `<name>_unmarshal.go` (parsing). Driver names are
 normalized (lowercase, punctuation removed) before lookup.

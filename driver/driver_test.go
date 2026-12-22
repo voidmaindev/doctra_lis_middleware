@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/voidmaindev/doctra_lis_middleware/log"
@@ -23,6 +24,44 @@ func TestNewDriverKnowsEveryListedDriver(t *testing.T) {
 	}
 }
 
+func TestIsKeepAlive(t *testing.T) {
+	const (
+		heartbeat = "\x02" // Mindray BC-30s keep-alive byte, same value as STX
+		message   = "\x0bMSH|first\r\x1c\r"
+	)
+
+	tests := []struct {
+		name       string
+		driverName string
+		msg        string
+		want       bool
+	}{
+		{name: "BC-30s heartbeat", driverName: "hl7_mindray_bc30s", msg: heartbeat, want: true},
+		{name: "BC-30s heartbeats in one read", driverName: "hl7_mindray_bc30s", msg: heartbeat + heartbeat, want: true},
+		{name: "BC-30s message", driverName: "hl7_mindray_bc30s", msg: message, want: false},
+		{name: "BC-30s heartbeat with a message", driverName: "hl7_mindray_bc30s", msg: heartbeat + message, want: false},
+		{name: "BC-30s empty read", driverName: "hl7_mindray_bc30s", msg: "", want: false},
+		{name: "driver without keep-alive: the same byte is data (STX)", driverName: "text_dri_chem_nx600", msg: heartbeat, want: false},
+		{name: "driver without keep-alive: line break only", driverName: "astm", msg: "\r\n", want: false},
+		{name: "driver without keep-alive: HL7 message", driverName: "hl7_231", msg: message, want: false},
+	}
+
+	logger := &log.Logger{Disabled: true}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			created, err := NewDriver(tt.driverName, logger, nil, nil)
+			if err != nil {
+				t.Fatalf("NewDriver(%q) error = %v", tt.driverName, err)
+			}
+
+			if got := IsKeepAlive(created, tt.msg); got != tt.want {
+				t.Errorf("IsKeepAlive(%q) = %v, want %v", tt.msg, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGetRawDatas(t *testing.T) {
 	const (
 		enq = "\x05"
@@ -31,6 +70,8 @@ func TestGetRawDatas(t *testing.T) {
 		etx = "\x03"
 		vt  = "\x0b"
 		fs  = "\x1c"
+
+		heartbeat = "\x02" // Mindray BC-30s keep-alive byte, same value as STX
 	)
 
 	tests := []struct {
@@ -105,6 +146,18 @@ func TestGetRawDatas(t *testing.T) {
 			reads:      []string{vt + "MSH|first\rOBX", "|1\r" + fs + "\r"},
 			want:       []string{"MSH|first\rOBX|1\r"},
 		},
+		{
+			name:       "BC-30s heartbeats around the messages are dropped",
+			driverName: "hl7_mindray_bc30s",
+			reads:      []string{heartbeat, heartbeat, vt + "MSH|first\rOBX|1\r" + fs + "\r", heartbeat, vt + "MSH|second\r" + fs + "\r" + heartbeat},
+			want:       []string{"MSH|first\rOBX|1\r", "MSH|second\r"},
+		},
+		{
+			name:       "BC-30s heartbeat inside a message split over reads is removed",
+			driverName: "hl7_mindray_bc30s",
+			reads:      []string{vt + "MSH|first\rOBX", heartbeat, heartbeat + "|1\r" + fs + "\r"},
+			want:       []string{"MSH|first\rOBX|1\r"},
+		},
 	}
 
 	logger := &log.Logger{Disabled: true}
@@ -119,6 +172,10 @@ func TestGetRawDatas(t *testing.T) {
 			got := []string{}
 			prevData := &tcp.PrevData{}
 			for _, read := range tt.reads {
+				// Same order as the device server: replacements first, then framing.
+				for old, replacement := range created.DataToBeReplaced() {
+					read = strings.ReplaceAll(read, old, replacement)
+				}
 				got = append(got, GetRawDatas(created, read, prevData)...)
 			}
 

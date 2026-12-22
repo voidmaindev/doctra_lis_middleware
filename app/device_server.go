@@ -21,6 +21,9 @@ type DeviceServerApplication struct {
 	Listener net.Listener
 	Store    *store.Store
 	TCP      *tcp.TCP
+
+	outbound     *outboundConnections
+	stopOutbound chan struct{}
 }
 
 // SetLogger sets the logger for the device server application.
@@ -101,6 +104,9 @@ func (a *DeviceServerApplication) setTCP() error {
 	tcp := tcp.NewTCP(a.Log, a.Listener)
 	a.TCP = tcp
 
+	a.outbound = newOutboundConnections()
+	a.stopOutbound = make(chan struct{})
+
 	return nil
 }
 
@@ -109,6 +115,7 @@ func (a *DeviceServerApplication) Start() error {
 	a.Log.Info("starting the device server")
 
 	go a.TCP.AcceptConnections()
+	go a.ConnectOutboundDevices()
 	go a.ManageMessages()
 
 	return nil
@@ -117,6 +124,8 @@ func (a *DeviceServerApplication) Start() error {
 // Stop stops the device server application.
 func (a *DeviceServerApplication) Stop() error {
 	a.Log.Info("stopping the device server")
+
+	close(a.stopOutbound)
 
 	err := a.Listener.Close()
 	if err != nil {
@@ -142,18 +151,16 @@ func (a *DeviceServerApplication) manageMessage(msg tcp.RcvData) {
 		msg.Wg.Done()
 	}()
 
-	conn := a.TCP.Conns[msg.ConnString]
+	conn := a.TCP.GetConn(msg.ConnString)
 
 	if conn == nil {
 		a.Log.Error("failed to get a connection by network address: " + msg.ConnString)
 		return
 	}
 
-	a.Log.Info("received a message from " + msg.ConnString)
-	a.Log.Info(string(msg.Data))
-
 	device, err := a.Store.DeviceStore.GetByNetAddress(msg.ConnString)
 	if err != nil {
+		a.logReceivedMessage(msg.ConnString, msg.Data)
 		a.Log.Error("failed to get a device by network address: " + msg.ConnString)
 		return
 	}
@@ -165,23 +172,44 @@ func (a *DeviceServerApplication) manageMessage(msg tcp.RcvData) {
 	}
 }
 
-// processDeviceMessage processes the device message.
-func (a *DeviceServerApplication) processDeviceMessage(deviceMsg []byte, conn *tcp.ConnData, device *model.Device, log *log.Logger, store *store.Store) error {
-	device, err := store.DeviceStore.GetByID(device.ID)
+// logReceivedMessage logs a read from a device: who sent it, then the data as received.
+func (a *DeviceServerApplication) logReceivedMessage(connString string, data []byte) {
+	a.Log.Info("received a message from " + connString)
+	a.Log.Info(string(data))
+}
+
+// newDeviceDriver reloads the device with its model and creates the driver the model names.
+func (a *DeviceServerApplication) newDeviceDriver(deviceID uint, log *log.Logger, store *store.Store) (*model.Device, driver.Driver, error) {
+	device, err := store.DeviceStore.GetByID(deviceID)
 	if err != nil {
-		log.Error("failed to get a device by ID: " + fmt.Sprint(device.ID))
-		return err
+		return nil, nil, fmt.Errorf("failed to get a device by ID: %d", deviceID)
 	}
 
 	deviceQueryService := services.NewDeviceQueryService(log, a.Config.DBSettings.QueryHost, device.Serial)
 
 	deviceDriver, err := driver.NewDriver(device.DeviceModel.Driver, log, store, deviceQueryService)
 	if err != nil {
-		log.Error(fmt.Sprintf("failed to create a driver for %s with driver name %s", device.Name, device.DeviceModel.Driver))
+		return nil, nil, fmt.Errorf("failed to create a driver for %s with driver name %s", device.Name, device.DeviceModel.Driver)
+	}
+
+	return device, deviceDriver, nil
+}
+
+// processDeviceMessage processes the device message.
+// A read that is only keep-alive data of the device (driver.IsKeepAlive) is not logged.
+func (a *DeviceServerApplication) processDeviceMessage(deviceMsg []byte, conn *tcp.ConnData, device *model.Device, log *log.Logger, store *store.Store) error {
+	device, deviceDriver, err := a.newDeviceDriver(device.ID, log, store)
+	if err != nil {
+		a.logReceivedMessage(conn.ConnString, deviceMsg)
+		log.Error(err.Error())
 		return err
 	}
 
 	msg := string(deviceMsg)
+	if !driver.IsKeepAlive(deviceDriver, msg) {
+		a.logReceivedMessage(conn.ConnString, deviceMsg)
+	}
+
 	for k, v := range deviceDriver.DataToBeReplaced() {
 		msg = strings.ReplaceAll(msg, k, v)
 	}
