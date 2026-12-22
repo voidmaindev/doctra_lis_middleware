@@ -58,6 +58,10 @@ above is identical for both directions.
 
 - A connection attempt times out after 5 s (`dialTimeout`). A device that cannot be reached is
   logged once per outage, not on every retry.
+- Only one device server may be configured to connect to a given analyzer. An analyzer that
+  serves a single client (the Mindray BC-30s) closes every further connection at once, and the
+  second device server then logs `connected to <ip>` followed by `connection from <ip> closed`
+  every 10 s (see [devices-medhouse.md](devices-medhouse.md)).
 - `net_address` must be the address the analyzer is reached at; one device per address.
 - `tcp.TCP.Conns` is guarded by a mutex; use `GetConn` to read it.
 
